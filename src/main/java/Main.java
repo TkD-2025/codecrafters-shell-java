@@ -40,6 +40,14 @@ public class Main {
         for (int i = 0; i < input.length(); i++) {
             char c = input.charAt(i);
 
+            if (!inSingle && !inDouble && c == '\\') {
+                if (i + 1 < input.length()) {
+                    cur.append(input.charAt(i + 1));
+                    i++;
+                }
+                continue;
+            }
+
             if (c == '\'' && !inDouble) {
                 inSingle = !inSingle;
                 continue;
@@ -170,7 +178,8 @@ public class Main {
                 if (oldPath == null) {
                     env.put("PATH", exeDir.getAbsolutePath());
                 } else {
-                    env.put("PATH",
+                    env.put(
+                            "PATH",
                             exeDir.getAbsolutePath()
                                     + File.pathSeparator
                                     + oldPath);
