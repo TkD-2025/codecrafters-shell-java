@@ -1,8 +1,28 @@
+import java.io.BufferedReader;
 import java.io.File;
+import java.io.InputStreamReader;
+import java.util.ArrayList;
+import java.util.List;
 import java.util.Scanner;
 
 public class Main {
-    public static void main(String[] args) {
+
+    static String findCommand(String cmd) {
+        String pathEnv = System.getenv("PATH");
+        String[] paths = pathEnv.split(File.pathSeparator);
+
+        for (String path : paths) {
+            File file = new File(path, cmd);
+
+            if (file.exists() && file.isFile() && file.canExecute()) {
+                return file.getAbsolutePath();
+            }
+        }
+
+        return null;
+    }
+
+    public static void main(String[] args) throws Exception {
         Scanner sc = new Scanner(System.in);
 
         while (true) {
@@ -26,29 +46,49 @@ public class Main {
                     continue;
                 }
 
-                String pathEnv = System.getenv("PATH");
-                String[] paths = pathEnv.split(File.pathSeparator);
+                String path = findCommand(cmd);
 
-                boolean found = false;
-
-                for (String path : paths) {
-                    File file = new File(path, cmd);
-
-                    if (file.exists() && file.isFile() && file.canExecute()) {
-                        System.out.println(cmd + " is " + file.getAbsolutePath());
-                        found = true;
-                        break;
-                    }
-                }
-
-                if (!found) {
+                if (path != null) {
+                    System.out.println(cmd + " is " + path);
+                } else {
                     System.out.println(cmd + ": not found");
                 }
 
                 continue;
             }
 
-            System.out.println(input + ": command not found");
+            String[] parts = input.split(" ");
+            String cmd = parts[0];
+
+            String path = findCommand(cmd);
+
+            if (path != null) {
+                List<String> command = new ArrayList<>();
+                command.add(path);
+
+                for (String part : parts) {
+                    command.add(part);
+                }
+
+                command.remove(1);
+
+                ProcessBuilder pb = new ProcessBuilder(command);
+                pb.redirectErrorStream(true);
+
+                Process p = pb.start();
+
+                BufferedReader br = new BufferedReader(
+                        new InputStreamReader(p.getInputStream()));
+
+                String line;
+                while ((line = br.readLine()) != null) {
+                    System.out.println(line);
+                }
+
+                p.waitFor();
+            } else {
+                System.out.println(input + ": command not found");
+            }
         }
     }
 }
