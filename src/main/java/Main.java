@@ -9,6 +9,11 @@ public class Main {
 
     static String findCommand(String cmd) {
         String pathEnv = System.getenv("PATH");
+
+        if (pathEnv == null) {
+            return null;
+        }
+
         String[] paths = pathEnv.split(File.pathSeparator);
 
         for (String path : paths) {
@@ -43,15 +48,14 @@ public class Main {
 
                 if (cmd.equals("echo") || cmd.equals("exit") || cmd.equals("type")) {
                     System.out.println(cmd + " is a shell builtin");
-                    continue;
-                }
-
-                String path = findCommand(cmd);
-
-                if (path != null) {
-                    System.out.println(cmd + " is " + path);
                 } else {
-                    System.out.println(cmd + ": not found");
+                    String path = findCommand(cmd);
+
+                    if (path != null) {
+                        System.out.println(cmd + " is " + path);
+                    } else {
+                        System.out.println(cmd + ": not found");
+                    }
                 }
 
                 continue;
@@ -64,23 +68,24 @@ public class Main {
 
             if (path != null) {
                 List<String> command = new ArrayList<>();
-                command.add(path);
+                command.add(cmd);
 
-                for (String part : parts) {
-                    command.add(part);
+                for (int i = 1; i < parts.length; i++) {
+                    command.add(parts[i]);
                 }
 
-                command.remove(1);
-
                 ProcessBuilder pb = new ProcessBuilder(command);
+                pb.directory(new File(new File(path).getParent()));
                 pb.redirectErrorStream(true);
 
                 Process p = pb.start();
 
-                BufferedReader br = new BufferedReader(
-                        new InputStreamReader(p.getInputStream()));
+                BufferedReader br =
+                        new BufferedReader(
+                                new InputStreamReader(p.getInputStream()));
 
                 String line;
+
                 while ((line = br.readLine()) != null) {
                     System.out.println(line);
                 }
