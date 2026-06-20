@@ -3,6 +3,7 @@ import java.io.File;
 import java.io.InputStreamReader;
 import java.util.ArrayList;
 import java.util.List;
+import java.util.Map;
 import java.util.Scanner;
 
 public class Main {
@@ -153,14 +154,21 @@ public class Main {
             String path = findCommand(cmd);
 
             if (path != null) {
-                List<String> command = new ArrayList<>();
-                command.add(path);
+                ProcessBuilder pb = new ProcessBuilder(parts);
 
-                for (int i = 1; i < parts.size(); i++) {
-                    command.add(parts.get(i));
+                Map<String, String> env = pb.environment();
+                File exeDir = new File(path).getParentFile();
+
+                String oldPath = env.get("PATH");
+
+                if (oldPath == null) {
+                    env.put("PATH", exeDir.getAbsolutePath());
+                } else {
+                    env.put("PATH", exeDir.getAbsolutePath()
+                            + File.pathSeparator
+                            + oldPath);
                 }
 
-                ProcessBuilder pb = new ProcessBuilder(command);
                 pb.directory(currentDir);
                 pb.redirectErrorStream(true);
 
