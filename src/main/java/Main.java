@@ -1,9 +1,9 @@
 import java.io.BufferedReader;
 import java.io.File;
+import java.io.FileWriter;
 import java.io.InputStreamReader;
 import java.util.ArrayList;
 import java.util.List;
-import java.util.Map;
 import java.util.Scanner;
 
 public class Main {
@@ -109,6 +109,20 @@ public class Main {
         return args;
     }
 
+    static void writeOutputToFile(String content, String fileName) throws Exception {
+        File file;
+
+        if (new File(fileName).isAbsolute()) {
+            file = new File(fileName);
+        } else {
+            file = new File(currentDir, fileName);
+        }
+
+        try (FileWriter fw = new FileWriter(file, false)) {
+            fw.write(content);
+        }
+    }
+
     public static void main(String[] args) throws Exception {
         Scanner sc = new Scanner(System.in);
 
@@ -122,6 +136,23 @@ public class Main {
                 continue;
             }
 
+            String redirectFile = null;
+
+            for (int i = 0; i < parts.size(); i++) {
+                if (parts.get(i).equals(">") || parts.get(i).equals("1>")) {
+                    if (i + 1 < parts.size()) {
+                        redirectFile = parts.get(i + 1);
+                    }
+
+                    parts = new ArrayList<>(parts.subList(0, i));
+                    break;
+                }
+            }
+
+            if (parts.isEmpty()) {
+                continue;
+            }
+
             String cmd = parts.get(0);
 
             if (cmd.equals("exit")) {
@@ -129,7 +160,14 @@ public class Main {
             }
 
             if (cmd.equals("pwd")) {
-                System.out.println(currentDir.getCanonicalPath());
+                String output = currentDir.getCanonicalPath();
+
+                if (redirectFile != null) {
+                    writeOutputToFile(output + System.lineSeparator(), redirectFile);
+                } else {
+                    System.out.println(output);
+                }
+
                 continue;
             }
 
@@ -169,7 +207,14 @@ public class Main {
                     sb.append(parts.get(i));
                 }
 
-                System.out.println(sb.toString());
+                String output = sb.toString();
+
+                if (redirectFile != null) {
+                    writeOutputToFile(output + System.lineSeparator(), redirectFile);
+                } else {
+                    System.out.println(output);
+                }
+
                 continue;
             }
 
@@ -179,21 +224,28 @@ public class Main {
                 }
 
                 String target = parts.get(1);
+                String output;
 
                 if (target.equals("echo")
                         || target.equals("exit")
                         || target.equals("type")
                         || target.equals("pwd")
                         || target.equals("cd")) {
-                    System.out.println(target + " is a shell builtin");
+                    output = target + " is a shell builtin";
                 } else {
                     String path = findCommand(target);
 
                     if (path != null) {
-                        System.out.println(target + " is " + path);
+                        output = target + " is " + path;
                     } else {
-                        System.out.println(target + ": not found");
+                        output = target + ": not found";
                     }
+                }
+
+                if (redirectFile != null) {
+                    writeOutputToFile(output + System.lineSeparator(), redirectFile);
+                } else {
+                    System.out.println(output);
                 }
 
                 continue;
@@ -202,39 +254,46 @@ public class Main {
             String path = findCommand(cmd);
 
             if (path != null) {
-                ProcessBuilder pb = new ProcessBuilder(parts);
+                List<String> command = new ArrayList<>();
+                command.add(path);
 
-                Map<String, String> env = pb.environment();
-                File exeDir = new File(path).getParentFile();
-
-                String oldPath = env.get("PATH");
-
-                if (oldPath == null) {
-                    env.put("PATH", exeDir.getAbsolutePath());
-                } else {
-                    env.put(
-                            "PATH",
-                            exeDir.getAbsolutePath()
-                                    + File.pathSeparator
-                                    + oldPath);
+                for (int i = 1; i < parts.size(); i++) {
+                    command.add(parts.get(i));
                 }
 
+                ProcessBuilder pb = new ProcessBuilder(command);
                 pb.directory(currentDir);
-                pb.redirectErrorStream(true);
 
                 Process p = pb.start();
 
-                BufferedReader br =
+                BufferedReader outReader =
                         new BufferedReader(
                                 new InputStreamReader(p.getInputStream()));
 
+                BufferedReader errReader =
+                        new BufferedReader(
+                                new InputStreamReader(p.getErrorStream()));
+
+                StringBuilder stdout = new StringBuilder();
+
                 String line;
 
-                while ((line = br.readLine()) != null) {
+                while ((line = outReader.readLine()) != null) {
+                    stdout.append(line).append(System.lineSeparator());
+                }
+
+                while ((line = errReader.readLine()) != null) {
                     System.out.println(line);
                 }
 
                 p.waitFor();
+
+                if (redirectFile != null) {
+                    writeOutputToFile(stdout.toString(), redirectFile);
+                } else {
+                    System.out.print(stdout.toString());
+                }
+
             } else {
                 System.out.println(cmd + ": command not found");
             }
