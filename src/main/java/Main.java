@@ -48,7 +48,9 @@ public class Main {
 
                 File newDir;
 
-                if (new File(dir).isAbsolute()) {
+                if (dir.equals("~")) {
+                    newDir = new File(System.getProperty("user.home"));
+                } else if (new File(dir).isAbsolute()) {
                     newDir = new File(dir);
                 } else {
                     newDir = new File(currentDir, dir);
@@ -102,8 +104,9 @@ public class Main {
 
                 Process p = pb.start();
 
-                BufferedReader br = new BufferedReader(
-                        new InputStreamReader(p.getInputStream()));
+                BufferedReader br =
+                        new BufferedReader(
+                                new InputStreamReader(p.getInputStream()));
 
                 String line;
 
