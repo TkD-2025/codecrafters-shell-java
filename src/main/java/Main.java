@@ -1,8 +1,6 @@
 import java.io.BufferedReader;
 import java.io.File;
 import java.io.InputStreamReader;
-import java.util.ArrayList;
-import java.util.List;
 import java.util.Scanner;
 
 public class Main {
@@ -38,6 +36,11 @@ public class Main {
                 break;
             }
 
+            if (input.equals("pwd")) {
+                System.out.println(System.getProperty("user.dir"));
+                continue;
+            }
+
             if (input.startsWith("echo ")) {
                 System.out.println(input.substring(5));
                 continue;
@@ -46,7 +49,10 @@ public class Main {
             if (input.startsWith("type ")) {
                 String cmd = input.substring(5);
 
-                if (cmd.equals("echo") || cmd.equals("exit") || cmd.equals("type")) {
+                if (cmd.equals("echo")
+                        || cmd.equals("exit")
+                        || cmd.equals("type")
+                        || cmd.equals("pwd")) {
                     System.out.println(cmd + " is a shell builtin");
                 } else {
                     String path = findCommand(cmd);
@@ -67,14 +73,7 @@ public class Main {
             String path = findCommand(cmd);
 
             if (path != null) {
-                List<String> command = new ArrayList<>();
-                command.add(cmd);
-
-                for (int i = 1; i < parts.length; i++) {
-                    command.add(parts[i]);
-                }
-
-                ProcessBuilder pb = new ProcessBuilder(command);
+                ProcessBuilder pb = new ProcessBuilder(parts);
                 pb.directory(new File(new File(path).getParent()));
                 pb.redirectErrorStream(true);
 
