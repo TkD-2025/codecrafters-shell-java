@@ -39,14 +39,20 @@ public class Main {
             }
 
             if (input.equals("pwd")) {
-                System.out.println(currentDir.getAbsolutePath());
+                System.out.println(currentDir.getCanonicalPath());
                 continue;
             }
 
             if (input.startsWith("cd ")) {
                 String dir = input.substring(3);
 
-                File newDir = new File(dir);
+                File newDir;
+
+                if (new File(dir).isAbsolute()) {
+                    newDir = new File(dir);
+                } else {
+                    newDir = new File(currentDir, dir);
+                }
 
                 if (newDir.exists() && newDir.isDirectory()) {
                     currentDir = newDir.getCanonicalFile();
@@ -96,9 +102,8 @@ public class Main {
 
                 Process p = pb.start();
 
-                BufferedReader br =
-                        new BufferedReader(
-                                new InputStreamReader(p.getInputStream()));
+                BufferedReader br = new BufferedReader(
+                        new InputStreamReader(p.getInputStream()));
 
                 String line;
 
