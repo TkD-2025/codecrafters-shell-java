@@ -1,298 +1,148 @@
-import java.io.BufferedReader;
 import java.io.File;
-import java.io.FileWriter;
+import java.io.FileOutputStream;
 import java.io.IOException;
-import java.io.InputStreamReader;
+import java.io.PrintStream;
 import java.util.ArrayList;
-import java.util.Arrays;
-import java.util.HashSet;
 import java.util.List;
-import java.util.Set;
+import java.util.Scanner;
 
 public class Main {
-
-    public static void main(String[] args) throws IOException {
-        BufferedReader reader = new BufferedReader(new InputStreamReader(System.in));
-        String line;
+    public static void main(String[] args) {
+        Scanner scanner = new Scanner(System.in);
+        PrintStream originalErr = System.err; // Save the original stderr
 
         while (true) {
             System.out.print("$ ");
-            System.out.flush();
-
-            line = reader.readLine();
-            if (line == null) break;
-
-            line = line.trim();
-            if (line.isEmpty()) continue;
-
-            if (line.equals("exit 0")) System.exit(0);
-
-            executeCommand(line);
-        }
-    }
-
-    static class RedirectInfo {
-        String commandPart;
-        String stdoutFile;  // null if no > or 1> redirect
-        String stderrFile;  // null if no 2> redirect
-    }
-
-    private static RedirectInfo parseRedirections(String input) {
-        RedirectInfo info = new RedirectInfo();
-        info.commandPart = input;
-
-        boolean inSingle = false;
-        boolean inDouble = false;
-
-        int firstIdx = -1;
-        int opLen = 0;        // length of the operator (1 for >, 2 for 1> or 2>)
-        boolean firstIsStderr = false;
-
-        for (int i = 0; i < input.length(); i++) {
-            char c = input.charAt(i);
-            if (c == '\'' && !inDouble) { inSingle = !inSingle; continue; }
-            if (c == '"' && !inSingle) { inDouble = !inDouble; continue; }
-            if (inSingle || inDouble) continue;
-
-            boolean precededBySpace = (i == 0 || Character.isWhitespace(input.charAt(i - 1)));
-
-            // Check for 2>
-            if (c == '2' && i + 1 < input.length() && input.charAt(i + 1) == '>' && precededBySpace) {
-                firstIdx = i;
-                firstIsStderr = true;
-                opLen = 2;
+            if (!scanner.hasNextLine()) {
                 break;
             }
-            // Check for 1> (explicit stdout)
-            if (c == '1' && i + 1 < input.length() && input.charAt(i + 1) == '>' && precededBySpace) {
-                firstIdx = i;
-                firstIsStderr = false;
-                opLen = 2;
-                break;
+            String input = scanner.nextLine().trim();
+            if (input.isEmpty()) {
+                continue;
             }
-            // Check for bare > (not preceded by 1 or 2 as part of operator)
-            if (c == '>') {
-                char prev = i > 0 ? input.charAt(i - 1) : ' ';
-                if (prev != '2' && prev != '1') {
-                    firstIdx = i;
-                    firstIsStderr = false;
-                    opLen = 1;
-                    break;
-                }
+
+            // 1. Parse tokens from the command line string
+            List<String> tokens = parseTokens(input);
+            if (tokens.isEmpty()) {
+                continue;
             }
-        }
 
-        if (firstIdx == -1) return info;
+            // 2. Identify and isolate stderr redirection components
+            String redirectPath = null;
+            boolean appendMode = false;
+            List<String> commandArgs = new ArrayList<>();
 
-        String before = input.substring(0, firstIdx).trim();
-        String after = input.substring(firstIdx + opLen).trim();
-
-        // Recurse to handle second redirection if present
-        RedirectInfo inner = parseRedirections(after);
-
-        info.commandPart = before;
-
-        if (firstIsStderr) {
-            info.stderrFile = inner.commandPart.trim();
-            info.stdoutFile = inner.stdoutFile;
-        } else {
-            info.stdoutFile = inner.commandPart.trim();
-            info.stderrFile = inner.stderrFile;
-        }
-
-        return info;
-    }
-
-    private static void executeCommand(String input) {
-        RedirectInfo redir = parseRedirections(input);
-        String commandPart = redir.commandPart;
-        String stdoutFile = redir.stdoutFile;
-        String stderrFile = redir.stderrFile;
-
-        List<String> tokens = tokenize(commandPart);
-        if (tokens.isEmpty()) return;
-
-        String command = tokens.get(0);
-
-        if (command.equals("echo")) {
-            String output = String.join(" ", tokens.subList(1, tokens.size()));
-            if (stdoutFile != null) writeToFile(stdoutFile, output + "\n");
-            else System.out.println(output);
-            if (stderrFile != null) ensureFileExists(stderrFile);
-            return;
-        }
-
-        if (command.equals("pwd")) {
-            String cwd = System.getProperty("user.dir");
-            if (stdoutFile != null) writeToFile(stdoutFile, cwd + "\n");
-            else System.out.println(cwd);
-            if (stderrFile != null) ensureFileExists(stderrFile);
-            return;
-        }
-
-        if (command.equals("cd")) {
-    String target;
-
-    if (tokens.size() < 2) {
-        target = System.getProperty("user.home");
-    } else {
-        target = tokens.get(1);
-
-        if (target.equals("~")) {
-            target = System.getProperty("user.home");
-        }
-    }
-
-    File dir = new File(target);
-
-    if (!dir.isAbsolute()) {
-        dir = new File(System.getProperty("user.dir"), target);
-    }
-
-    if (dir.exists() && dir.isDirectory()) {
-        try {
-            System.setProperty("user.dir", dir.getCanonicalPath());
-        } catch (IOException e) {
-            System.setProperty("user.dir", dir.getAbsolutePath());
-        }
-    } else {
-        String errorMsg = "cd: " + tokens.get(1) + ": No such file or directory\n";
-
-        if (stderrFile != null) {
-            writeToFile(stderrFile, errorMsg);
-        } else {
-            System.err.print(errorMsg);
-        }
-    }
-
-    if (stdoutFile != null) {
-        ensureFileExists(stdoutFile);
-    }
-
-    return;
-}
-
-        if (command.equals("type")) {
-            if (tokens.size() < 2) return;
-            String arg = tokens.get(1);
-            Set<String> builtins = new HashSet<>(Arrays.asList("echo", "exit", "type", "pwd", "cd"));
-            if (builtins.contains(arg)) {
-                String msg = arg + " is a shell builtin\n";
-                if (stdoutFile != null) writeToFile(stdoutFile, msg);
-                else System.out.print(msg);
-            } else {
-                String path = findInPath(arg);
-                if (path != null) {
-                    String msg = arg + " is " + path + "\n";
-                    if (stdoutFile != null) writeToFile(stdoutFile, msg);
-                    else System.out.print(msg);
+            for (int i = 0; i < tokens.size(); i++) {
+                String token = tokens.get(i);
+                if (token.equals("2>") || token.equals("2>>")) {
+                    if (i + 1 < tokens.size()) {
+                        redirectPath = tokens.get(i + 1);
+                        appendMode = token.equals("2>>");
+                        i++; // Skip the filename token
+                    }
                 } else {
-                    String errorMsg = arg + ": not found\n";
-                    if (stderrFile != null) writeToFile(stderrFile, errorMsg);
-                    else System.err.print(errorMsg);
+                    commandArgs.add(token);
                 }
             }
-            return;
-        }
 
-        runExternalCommand(tokens, stdoutFile, stderrFile);
-    }
+            if (commandArgs.isEmpty()) {
+                continue;
+            }
 
-    private static void runExternalCommand(List<String> tokens, String stdoutFile, String stderrFile) {
-        String command = tokens.get(0);
-        String resolvedCommand = findInPath(command);
+            String command = commandArgs.get(0);
 
-        if (resolvedCommand == null) {
-            File f = new File(command);
-            if (f.exists() && f.canExecute()) resolvedCommand = command;
-            else {
-                String errorMsg = command + ": command not found\n";
-                if (stderrFile != null) writeToFile(stderrFile, errorMsg);
-                else System.err.print(errorMsg);
-                return;
+            // 3. Handle Exit Command early
+            if (command.equals("exit") && commandArgs.size() > 1 && commandArgs.get(1).equals("0")) {
+                System.exit(0);
+            }
+
+            // 4. Apply Redirection if present (Crucial: POSIX requires creating the file instantly)
+            FileOutputStream fos = null;
+            PrintStream ps = null;
+            if (redirectPath != null) {
+                try {
+                    File file = new File(redirectPath);
+                    // Create parent directories if they don't exist
+                    if (file.getParentFile() != null) {
+                        file.getParentFile().mkdirs();
+                    }
+                    fos = new FileOutputStream(file, appendMode);
+                    ps = new PrintStream(fos);
+                    System.setErr(ps); // Redirect Java's global System.err
+                } catch (IOException e) {
+                    System.err.println("shell: redirect error: " + e.getMessage());
+                    continue;
+                }
+            }
+
+            // 5. Execute Commands (Builtins vs External Executables)
+            try {
+                if (command.equals("echo")) {
+                    // Built-in command execution
+                    String result = String.join(" ", commandArgs.subList(1, commandArgs.size()));
+                    System.out.println(result);
+                } else if (command.equals("pwd")) {
+                    System.out.println(System.getProperty("user.dir"));
+                } else {
+                    // External system command execution
+                    executeExternalCommand(commandArgs, redirectPath, appendMode);
+                }
+            } finally {
+                // 6. Clean up: Restore default stderr for the next shell prompt iteration
+                if (ps != null) {
+                    ps.close();
+                }
+                if (fos != null) {
+                    try { fos.close(); } catch (IOException ignored) {}
+                }
+                System.setErr(originalErr);
             }
         }
+        scanner.close();
+    }
 
-        List<String> cmdList = new ArrayList<>(tokens);
-        cmdList.set(0, resolvedCommand);
-
-        ProcessBuilder pb = new ProcessBuilder(cmdList);
-        pb.directory(new File(System.getProperty("user.dir")));
-
-        if (stdoutFile != null) {
-            File outFile = new File(stdoutFile);
-            if (outFile.getParentFile() != null) outFile.getParentFile().mkdirs();
-            pb.redirectOutput(outFile);
-        } else {
-            pb.redirectOutput(ProcessBuilder.Redirect.INHERIT);
-        }
-
-        if (stderrFile != null) {
-            File errFile = new File(stderrFile);
-            if (errFile.getParentFile() != null) errFile.getParentFile().mkdirs();
-            pb.redirectError(errFile);
-        } else {
-            pb.redirectError(ProcessBuilder.Redirect.INHERIT);
-        }
-
+    /**
+     * Executes external binary files using ProcessBuilder and maps standard error streams.
+     */
+    private static void executeExternalCommand(List<String> args, String redirectPath, boolean appendMode) {
         try {
+            ProcessBuilder pb = new ProcessBuilder(args);
+            
+            // If stderr redirection is requested, point ProcessBuilder to the exact target file
+            if (redirectPath != null) {
+                File file = new File(redirectPath);
+                if (appendMode) {
+                    pb.redirectError(ProcessBuilder.Redirect.appendTo(file));
+                } else {
+                    pb.redirectError(ProcessBuilder.Redirect.to(file));
+                }
+            } else {
+                pb.redirectError(ProcessBuilder.Redirect.INHERIT);
+            }
+            
+            pb.redirectOutput(ProcessBuilder.Redirect.INHERIT);
+            
             Process process = pb.start();
             process.waitFor();
         } catch (IOException | InterruptedException e) {
-            String errorMsg = command + ": " + e.getMessage() + "\n";
-            if (stderrFile != null) writeToFile(stderrFile, errorMsg);
-            else System.err.print(errorMsg);
+            // If command path does not exist, print error to current standard error stream
+            System.err.println(args.get(0) +": command not found");
         }
     }
 
-    private static void writeToFile(String filePath, String content) {
-        try {
-            File file = new File(filePath);
-            if (file.getParentFile() != null) file.getParentFile().mkdirs();
-            try (FileWriter fw = new FileWriter(file, false)) { fw.write(content); }
-        } catch (IOException e) {
-            System.err.println("Error writing to file: " + filePath + ": " + e.getMessage());
-        }
-    }
-
-    private static void ensureFileExists(String filePath) {
-        try {
-            File file = new File(filePath);
-            if (file.getParentFile() != null) file.getParentFile().mkdirs();
-            if (!file.exists()) file.createNewFile();
-        } catch (IOException e) { /* ignore */ }
-    }
-
-    private static String findInPath(String command) {
-        String pathEnv = System.getenv("PATH");
-        if (pathEnv == null) return null;
-        for (String dir : pathEnv.split(":")) {
-            File f = new File(dir, command);
-            if (f.exists() && f.canExecute()) return f.getAbsolutePath();
-        }
-        return null;
-    }
-
-    private static List<String> tokenize(String input) {
+    /**
+     * Simple token splitter considering basic spaces. 
+     * (Extend this function if your stage demands complex quote/backslash handling).
+     */
+    private static List<String> parseTokens(String input) {
         List<String> tokens = new ArrayList<>();
-        StringBuilder current = new StringBuilder();
-        boolean inSingle = false;
-        boolean inDouble = false;
-        boolean escape = false;
-
-        for (int i = 0; i < input.length(); i++) {
-            char c = input.charAt(i);
-            if (escape) { current.append(c); escape = false; continue; }
-            if (c == '\\' && !inSingle) { escape = true; continue; }
-            if (c == '\'' && !inDouble) { inSingle = !inSingle; continue; }
-            if (c == '"' && !inSingle) { inDouble = !inDouble; continue; }
-            if (c == ' ' && !inSingle && !inDouble) {
-                if (current.length() > 0) { tokens.add(current.toString()); current.setLength(0); }
-                continue;
+        // Simple regex split for whitespace, matching typical token parameters
+        String[] split = input.split("\\s+");
+        for (String s : split) {
+            if (!s.isEmpty()) {
+                tokens.add(s);
             }
-            current.append(c);
         }
-        if (current.length() > 0) tokens.add(current.toString());
         return tokens;
     }
 }
