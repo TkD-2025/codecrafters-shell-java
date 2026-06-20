@@ -34,17 +34,23 @@ public class Main {
         List<String> args = new ArrayList<>();
         StringBuilder cur = new StringBuilder();
 
-        boolean inSingleQuote = false;
+        boolean inSingle = false;
+        boolean inDouble = false;
 
         for (int i = 0; i < input.length(); i++) {
             char c = input.charAt(i);
 
-            if (c == '\'') {
-                inSingleQuote = !inSingleQuote;
+            if (c == '\'' && !inDouble) {
+                inSingle = !inSingle;
                 continue;
             }
 
-            if (!inSingleQuote && Character.isWhitespace(c)) {
+            if (c == '"' && !inSingle) {
+                inDouble = !inDouble;
+                continue;
+            }
+
+            if (!inSingle && !inDouble && Character.isWhitespace(c)) {
                 if (cur.length() > 0) {
                     args.add(cur.toString());
                     cur.setLength(0);
@@ -164,9 +170,10 @@ public class Main {
                 if (oldPath == null) {
                     env.put("PATH", exeDir.getAbsolutePath());
                 } else {
-                    env.put("PATH", exeDir.getAbsolutePath()
-                            + File.pathSeparator
-                            + oldPath);
+                    env.put("PATH",
+                            exeDir.getAbsolutePath()
+                                    + File.pathSeparator
+                                    + oldPath);
                 }
 
                 pb.directory(currentDir);
