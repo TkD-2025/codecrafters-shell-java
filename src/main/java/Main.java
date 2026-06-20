@@ -40,7 +40,51 @@ public class Main {
         for (int i = 0; i < input.length(); i++) {
             char c = input.charAt(i);
 
-            if (!inSingle && !inDouble && c == '\\') {
+            if (inSingle) {
+                if (c == '\'') {
+                    inSingle = false;
+                } else {
+                    cur.append(c);
+                }
+                continue;
+            }
+
+            if (inDouble) {
+                if (c == '\\') {
+                    if (i + 1 < input.length()) {
+                        char next = input.charAt(i + 1);
+
+                        if (next == '"' || next == '\\') {
+                            cur.append(next);
+                            i++;
+                        } else {
+                            cur.append('\\');
+                        }
+                    } else {
+                        cur.append('\\');
+                    }
+                    continue;
+                }
+
+                if (c == '"') {
+                    inDouble = false;
+                } else {
+                    cur.append(c);
+                }
+                continue;
+            }
+
+            if (c == '\'') {
+                inSingle = true;
+                continue;
+            }
+
+            if (c == '"') {
+                inDouble = true;
+                continue;
+            }
+
+            if (c == '\\') {
                 if (i + 1 < input.length()) {
                     cur.append(input.charAt(i + 1));
                     i++;
@@ -48,17 +92,7 @@ public class Main {
                 continue;
             }
 
-            if (c == '\'' && !inDouble) {
-                inSingle = !inSingle;
-                continue;
-            }
-
-            if (c == '"' && !inSingle) {
-                inDouble = !inDouble;
-                continue;
-            }
-
-            if (!inSingle && !inDouble && Character.isWhitespace(c)) {
+            if (Character.isWhitespace(c)) {
                 if (cur.length() > 0) {
                     args.add(cur.toString());
                     cur.setLength(0);
