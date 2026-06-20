@@ -253,19 +253,36 @@ public class Main {
 
             String path = findCommand(cmd);
 
-            if (path != null) {
-                List<String> command = new ArrayList<>();
-                command.add(path);
+if (path != null) {
 
-                for (int i = 1; i < parts.size(); i++) {
-                    command.add(parts.get(i));
-                }
+    List<String> command = new ArrayList<>();
+    command.add(cmd);
 
-                ProcessBuilder pb = new ProcessBuilder(command);
-                pb.directory(currentDir);
+    for (int i = 1; i < parts.size(); i++) {
+        command.add(parts.get(i));
+    }
 
-                Process p = pb.start();
+    ProcessBuilder pb = new ProcessBuilder(command);
 
+    File exeDir = new File(path).getParentFile();
+
+    String oldPath = pb.environment().get("PATH");
+
+    if (oldPath == null) {
+        pb.environment().put(
+                "PATH",
+                exeDir.getAbsolutePath());
+    } else {
+        pb.environment().put(
+                "PATH",
+                exeDir.getAbsolutePath()
+                        + File.pathSeparator
+                        + oldPath);
+    }
+
+    pb.directory(currentDir);
+
+    Process p = pb.start();
                 BufferedReader outReader =
                         new BufferedReader(
                                 new InputStreamReader(p.getInputStream()));
