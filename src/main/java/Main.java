@@ -131,20 +131,46 @@ public class Main {
         }
 
         if (command.equals("cd")) {
-            String target = tokens.size() > 1 ? tokens.get(1) : System.getProperty("user.home");
-            File dir = new File(target);
-            if (!dir.isAbsolute()) dir = new File(System.getProperty("user.dir"), target);
-            if (dir.exists() && dir.isDirectory()) {
-                try { System.setProperty("user.dir", dir.getCanonicalPath()); }
-                catch (IOException e) { System.setProperty("user.dir", dir.getAbsolutePath()); }
-            } else {
-                String errorMsg = "cd: " + target + ": No such file or directory\n";
-                if (stderrFile != null) writeToFile(stderrFile, errorMsg);
-                else System.err.print(errorMsg);
-            }
-            if (stdoutFile != null) ensureFileExists(stdoutFile);
-            return;
+    String target;
+
+    if (tokens.size() < 2) {
+        target = System.getProperty("user.home");
+    } else {
+        target = tokens.get(1);
+
+        if (target.equals("~")) {
+            target = System.getProperty("user.home");
         }
+    }
+
+    File dir = new File(target);
+
+    if (!dir.isAbsolute()) {
+        dir = new File(System.getProperty("user.dir"), target);
+    }
+
+    if (dir.exists() && dir.isDirectory()) {
+        try {
+            System.setProperty("user.dir", dir.getCanonicalPath());
+        } catch (IOException e) {
+            System.setProperty("user.dir", dir.getAbsolutePath());
+        }
+    } else {
+        String errorMsg = "cd: " + tokens.get(1) + ": No such file or directory\n";
+
+        if (stderrFile != null) {
+            writeToFile(stderrFile, errorMsg);
+        } else {
+            System.err.print(errorMsg);
+        }
+    }
+
+    if (stdoutFile != null) {
+        ensureFileExists(stdoutFile);
+    }
+
+    return;
+}
 
         if (command.equals("type")) {
             if (tokens.size() < 2) return;
