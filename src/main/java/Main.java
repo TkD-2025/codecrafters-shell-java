@@ -20,27 +20,20 @@ public class Main {
             System.out.flush();
 
             line = reader.readLine();
-            if (line == null) {
-                break;
-            }
+            if (line == null) break;
 
             line = line.trim();
-            if (line.isEmpty()) {
-                continue;
-            }
+            if (line.isEmpty()) continue;
 
-            if (line.equals("exit 0")) {
-                System.exit(0);
-            }
+            if (line.equals("exit 0")) System.exit(0);
 
             executeCommand(line);
         }
     }
 
-    // Holds parsed redirection info
     static class RedirectInfo {
         String commandPart;
-        String stdoutFile;  // null if no > redirect
+        String stdoutFile;  // null if no > or 1> redirect
         String stderrFile;  // null if no 2> redirect
     }
 
@@ -48,12 +41,11 @@ public class Main {
         RedirectInfo info = new RedirectInfo();
         info.commandPart = input;
 
-        // We'll scan left-to-right for 2> and > outside quotes
-        // and pick the first one found to split on, then recurse on remainder
         boolean inSingle = false;
         boolean inDouble = false;
 
         int firstIdx = -1;
+        int opLen = 0;        // length of the operator (1 for >, 2 for 1> or 2>)
         boolean firstIsStderr = false;
 
         for (int i = 0; i < input.length(); i++) {
@@ -62,32 +54,40 @@ public class Main {
             if (c == '"' && !inSingle) { inDouble = !inDouble; continue; }
             if (inSingle || inDouble) continue;
 
+            boolean precededBySpace = (i == 0 || Character.isWhitespace(input.charAt(i - 1)));
+
             // Check for 2>
-            if (c == '2' && i + 1 < input.length() && input.charAt(i + 1) == '>') {
-                if (i == 0 || Character.isWhitespace(input.charAt(i - 1))) {
+            if (c == '2' && i + 1 < input.length() && input.charAt(i + 1) == '>' && precededBySpace) {
+                firstIdx = i;
+                firstIsStderr = true;
+                opLen = 2;
+                break;
+            }
+            // Check for 1> (explicit stdout)
+            if (c == '1' && i + 1 < input.length() && input.charAt(i + 1) == '>' && precededBySpace) {
+                firstIdx = i;
+                firstIsStderr = false;
+                opLen = 2;
+                break;
+            }
+            // Check for bare > (not preceded by 1 or 2 as part of operator)
+            if (c == '>') {
+                char prev = i > 0 ? input.charAt(i - 1) : ' ';
+                if (prev != '2' && prev != '1') {
                     firstIdx = i;
-                    firstIsStderr = true;
+                    firstIsStderr = false;
+                    opLen = 1;
                     break;
                 }
             }
-            // Check for > (but not 2>)
-            if (c == '>' && (i == 0 || input.charAt(i - 1) != '2')) {
-                firstIdx = i;
-                firstIsStderr = false;
-                break;
-            }
         }
 
-        if (firstIdx == -1) {
-            // No redirection
-            return info;
-        }
+        if (firstIdx == -1) return info;
 
-        int opLen = firstIsStderr ? 2 : 1;
-        String before = input.substring(0, firstIsStderr ? firstIdx : firstIdx).trim();
+        String before = input.substring(0, firstIdx).trim();
         String after = input.substring(firstIdx + opLen).trim();
 
-        // Parse the after part recursively for the other redirection
+        // Recurse to handle second redirection if present
         RedirectInfo inner = parseRedirections(after);
 
         info.commandPart = before;
@@ -95,7 +95,6 @@ public class Main {
         if (firstIsStderr) {
             info.stderrFile = inner.commandPart.trim();
             info.stdoutFile = inner.stdoutFile;
-            // If inner also had stderr (shouldn't normally), ignore
         } else {
             info.stdoutFile = inner.commandPart.trim();
             info.stderrFile = inner.stderrFile;
@@ -111,62 +110,42 @@ public class Main {
         String stderrFile = redir.stderrFile;
 
         List<String> tokens = tokenize(commandPart);
-        if (tokens.isEmpty()) {
-            return;
-        }
+        if (tokens.isEmpty()) return;
 
         String command = tokens.get(0);
 
-        // Handle built-in: echo
         if (command.equals("echo")) {
             String output = String.join(" ", tokens.subList(1, tokens.size()));
-            if (stdoutFile != null) {
-                writeToFile(stdoutFile, output + "\n");
-            } else {
-                System.out.println(output);
-            }
+            if (stdoutFile != null) writeToFile(stdoutFile, output + "\n");
+            else System.out.println(output);
             if (stderrFile != null) ensureFileExists(stderrFile);
             return;
         }
 
-        // Handle built-in: pwd
         if (command.equals("pwd")) {
             String cwd = System.getProperty("user.dir");
-            if (stdoutFile != null) {
-                writeToFile(stdoutFile, cwd + "\n");
-            } else {
-                System.out.println(cwd);
-            }
+            if (stdoutFile != null) writeToFile(stdoutFile, cwd + "\n");
+            else System.out.println(cwd);
             if (stderrFile != null) ensureFileExists(stderrFile);
             return;
         }
 
-        // Handle built-in: cd
         if (command.equals("cd")) {
             String target = tokens.size() > 1 ? tokens.get(1) : System.getProperty("user.home");
             File dir = new File(target);
-            if (!dir.isAbsolute()) {
-                dir = new File(System.getProperty("user.dir"), target);
-            }
+            if (!dir.isAbsolute()) dir = new File(System.getProperty("user.dir"), target);
             if (dir.exists() && dir.isDirectory()) {
-                try {
-                    System.setProperty("user.dir", dir.getCanonicalPath());
-                } catch (IOException e) {
-                    System.setProperty("user.dir", dir.getAbsolutePath());
-                }
+                try { System.setProperty("user.dir", dir.getCanonicalPath()); }
+                catch (IOException e) { System.setProperty("user.dir", dir.getAbsolutePath()); }
             } else {
                 String errorMsg = "cd: " + target + ": No such file or directory\n";
-                if (stderrFile != null) {
-                    writeToFile(stderrFile, errorMsg);
-                } else {
-                    System.err.print(errorMsg);
-                }
+                if (stderrFile != null) writeToFile(stderrFile, errorMsg);
+                else System.err.print(errorMsg);
             }
             if (stdoutFile != null) ensureFileExists(stdoutFile);
             return;
         }
 
-        // Handle built-in: type
         if (command.equals("type")) {
             if (tokens.size() < 2) return;
             String arg = tokens.get(1);
@@ -190,7 +169,6 @@ public class Main {
             return;
         }
 
-        // External command
         runExternalCommand(tokens, stdoutFile, stderrFile);
     }
 
@@ -200,9 +178,8 @@ public class Main {
 
         if (resolvedCommand == null) {
             File f = new File(command);
-            if (f.exists() && f.canExecute()) {
-                resolvedCommand = command;
-            } else {
+            if (f.exists() && f.canExecute()) resolvedCommand = command;
+            else {
                 String errorMsg = command + ": command not found\n";
                 if (stderrFile != null) writeToFile(stderrFile, errorMsg);
                 else System.err.print(errorMsg);
@@ -216,7 +193,6 @@ public class Main {
         ProcessBuilder pb = new ProcessBuilder(cmdList);
         pb.directory(new File(System.getProperty("user.dir")));
 
-        // stdout
         if (stdoutFile != null) {
             File outFile = new File(stdoutFile);
             if (outFile.getParentFile() != null) outFile.getParentFile().mkdirs();
@@ -225,7 +201,6 @@ public class Main {
             pb.redirectOutput(ProcessBuilder.Redirect.INHERIT);
         }
 
-        // stderr
         if (stderrFile != null) {
             File errFile = new File(stderrFile);
             if (errFile.getParentFile() != null) errFile.getParentFile().mkdirs();
@@ -248,9 +223,7 @@ public class Main {
         try {
             File file = new File(filePath);
             if (file.getParentFile() != null) file.getParentFile().mkdirs();
-            try (FileWriter fw = new FileWriter(file, false)) {
-                fw.write(content);
-            }
+            try (FileWriter fw = new FileWriter(file, false)) { fw.write(content); }
         } catch (IOException e) {
             System.err.println("Error writing to file: " + filePath + ": " + e.getMessage());
         }
@@ -261,9 +234,7 @@ public class Main {
             File file = new File(filePath);
             if (file.getParentFile() != null) file.getParentFile().mkdirs();
             if (!file.exists()) file.createNewFile();
-        } catch (IOException e) {
-            // Ignore
-        }
+        } catch (IOException e) { /* ignore */ }
     }
 
     private static String findInPath(String command) {
@@ -285,25 +256,16 @@ public class Main {
 
         for (int i = 0; i < input.length(); i++) {
             char c = input.charAt(i);
-
-            if (escape) {
-                current.append(c);
-                escape = false;
-                continue;
-            }
+            if (escape) { current.append(c); escape = false; continue; }
             if (c == '\\' && !inSingle) { escape = true; continue; }
             if (c == '\'' && !inDouble) { inSingle = !inSingle; continue; }
             if (c == '"' && !inSingle) { inDouble = !inDouble; continue; }
             if (c == ' ' && !inSingle && !inDouble) {
-                if (current.length() > 0) {
-                    tokens.add(current.toString());
-                    current.setLength(0);
-                }
+                if (current.length() > 0) { tokens.add(current.toString()); current.setLength(0); }
                 continue;
             }
             current.append(c);
         }
-
         if (current.length() > 0) tokens.add(current.toString());
         return tokens;
     }
