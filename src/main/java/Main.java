@@ -49,7 +49,7 @@ public class Main {
                 File newDir;
 
                 if (dir.equals("~")) {
-                    newDir = new File(System.getProperty("user.home"));
+                    newDir = new File(System.getenv("HOME"));
                 } else if (new File(dir).isAbsolute()) {
                     newDir = new File(dir);
                 } else {
