@@ -9,7 +9,10 @@ import java.util.Scanner;
 public class Main {
     public static void main(String[] args) {
         Scanner scanner = new Scanner(System.in);
-        PrintStream originalErr = System.err; // Save the original stderr
+        
+        // Save original reference streams
+        PrintStream originalOut = System.out;
+        PrintStream originalErr = System.err;
 
         while (true) {
             System.out.print("$ ");
@@ -21,24 +24,46 @@ public class Main {
                 continue;
             }
 
-            // 1. Parse tokens from the command line string
             List<String> tokens = parseTokens(input);
             if (tokens.isEmpty()) {
                 continue;
             }
 
-            // 2. Identify and isolate stderr redirection components
-            String redirectPath = null;
-            boolean appendMode = false;
+            // Redirection state tracking variables
+            String stdoutRedirectPath = null;
+            boolean stdoutAppendMode = false;
+            
+            String stderrRedirectPath = null;
+            boolean stderrAppendMode = false;
+            
             List<String> commandArgs = new ArrayList<>();
 
+            // 1. Isolate both STDOUT and STDERR redirection patterns
             for (int i = 0; i < tokens.size(); i++) {
                 String token = tokens.get(i);
-                if (token.equals("2>") || token.equals("2>>")) {
+                if (token.equals(">") || token.equals("1>")) {
                     if (i + 1 < tokens.size()) {
-                        redirectPath = tokens.get(i + 1);
-                        appendMode = token.equals("2>>");
-                        i++; // Skip the filename token
+                        stdoutRedirectPath = tokens.get(i + 1);
+                        stdoutAppendMode = false;
+                        i++;
+                    }
+                } else if (token.equals(">>") || token.equals("1>>")) {
+                    if (i + 1 < tokens.size()) {
+                        stdoutRedirectPath = tokens.get(i + 1);
+                        stdoutAppendMode = true;
+                        i++;
+                    }
+                } else if (token.equals("2>")) {
+                    if (i + 1 < tokens.size()) {
+                        stderrRedirectPath = tokens.get(i + 1);
+                        stderrAppendMode = false;
+                        i++;
+                    }
+                } else if (token.equals("2>>")) {
+                    if (i + 1 < tokens.size()) {
+                        stderrRedirectPath = tokens.get(i + 1);
+                        stderrAppendMode = true;
+                        i++;
                     }
                 } else {
                     commandArgs.add(token);
@@ -51,67 +76,88 @@ public class Main {
 
             String command = commandArgs.get(0);
 
-            // 3. Handle Exit Command early
             if (command.equals("exit") && commandArgs.size() > 1 && commandArgs.get(1).equals("0")) {
                 System.exit(0);
             }
 
-            // 4. Apply Redirection if present (Crucial: POSIX requires creating the file instantly)
-            FileOutputStream fos = null;
-            PrintStream ps = null;
-            if (redirectPath != null) {
-                try {
-                    File file = new File(redirectPath);
-                    // Create parent directories if they don't exist
-                    if (file.getParentFile() != null) {
-                        file.getParentFile().mkdirs();
-                    }
-                    fos = new FileOutputStream(file, appendMode);
-                    ps = new PrintStream(fos);
-                    System.setErr(ps); // Redirect Java's global System.err
-                } catch (IOException e) {
-                    System.err.println("shell: redirect error: " + e.getMessage());
-                    continue;
-                }
-            }
+            // Streams used for built-in redirection cleanup
+            FileOutputStream outFos = null;
+            PrintStream outPs = null;
+            FileOutputStream errFos = null;
+            PrintStream errPs = null;
 
-            // 5. Execute Commands (Builtins vs External Executables)
             try {
+                // 2. Set up stdout redirection file structure
+                if (stdoutRedirectPath != null) {
+                    File file = new File(stdoutRedirectPath);
+                    if (file.getParentFile() != null) {
+                        file.getParentFile().mkdirs(); // CRITICAL: Fixes "No such file or directory" [1]
+                    }
+                    outFos = new FileOutputStream(file, stdoutAppendMode);
+                    outPs = new PrintStream(outFos);
+                    System.setOut(outPs);
+                }
+
+                // 3. Set up stderr redirection file structure
+                if (stderrRedirectPath != null) {
+                    File file = new File(stderrRedirectPath);
+                    if (file.getParentFile() != null) {
+                        file.getParentFile().mkdirs(); // CRITICAL: Fixes missing nested directories
+                    }
+                    errFos = new FileOutputStream(file, stderrAppendMode);
+                    errPs = new PrintStream(errFos);
+                    System.setErr(errPs);
+                }
+
+                // 4. Route commands to respective processors
                 if (command.equals("echo")) {
-                    // Built-in command execution
                     String result = String.join(" ", commandArgs.subList(1, commandArgs.size()));
                     System.out.println(result);
                 } else if (command.equals("pwd")) {
                     System.out.println(System.getProperty("user.dir"));
                 } else {
-                    // External system command execution
-                    executeExternalCommand(commandArgs, redirectPath, appendMode);
+                    executeExternalCommand(commandArgs, stdoutRedirectPath, stdoutAppendMode, stderrRedirectPath, stderrAppendMode);
                 }
+
+            } catch (IOException e) {
+                System.err.println("shell: execution error: " + e.getMessage());
             } finally {
-                // 6. Clean up: Restore default stderr for the next shell prompt iteration
-                if (ps != null) {
-                    ps.close();
-                }
-                if (fos != null) {
-                    try { fos.close(); } catch (IOException ignored) {}
-                }
+                // 5. Clean up open streams and restore original standard interfaces
+                if (outPs != null) outPs.close();
+                if (outFos != null) { try { outFos.close(); } catch (IOException ignored) {} }
+                
+                if (errPs != null) errPs.close();
+                if (errFos != null) { try { errFos.close(); } catch (IOException ignored) {} }
+                
+                System.setOut(originalOut);
                 System.setErr(originalErr);
             }
         }
         scanner.close();
     }
 
-    /**
-     * Executes external binary files using ProcessBuilder and maps standard error streams.
-     */
-    private static void executeExternalCommand(List<String> args, String redirectPath, boolean appendMode) {
+    private static void executeExternalCommand(List<String> args, 
+                                               String stdoutPath, boolean stdoutAppend, 
+                                               String stderrPath, boolean stderrAppend) {
         try {
             ProcessBuilder pb = new ProcessBuilder(args);
             
-            // If stderr redirection is requested, point ProcessBuilder to the exact target file
-            if (redirectPath != null) {
-                File file = new File(redirectPath);
-                if (appendMode) {
+            // Map external stdout targets
+            if (stdoutPath != null) {
+                File file = new File(stdoutPath);
+                if (stdoutAppend) {
+                    pb.redirectOutput(ProcessBuilder.Redirect.appendTo(file));
+                } else {
+                    pb.redirectOutput(ProcessBuilder.Redirect.to(file));
+                }
+            } else {
+                pb.redirectOutput(ProcessBuilder.Redirect.INHERIT);
+            }
+            
+            // Map external stderr targets
+            if (stderrPath != null) {
+                File file = new File(stderrPath);
+                if (stderrAppend) {
                     pb.redirectError(ProcessBuilder.Redirect.appendTo(file));
                 } else {
                     pb.redirectError(ProcessBuilder.Redirect.to(file));
@@ -120,23 +166,15 @@ public class Main {
                 pb.redirectError(ProcessBuilder.Redirect.INHERIT);
             }
             
-            pb.redirectOutput(ProcessBuilder.Redirect.INHERIT);
-            
             Process process = pb.start();
             process.waitFor();
         } catch (IOException | InterruptedException e) {
-            // If command path does not exist, print error to current standard error stream
-            System.err.println(args.get(0) +": command not found");
+            System.err.println(args.get(0) + ": command not found");
         }
     }
 
-    /**
-     * Simple token splitter considering basic spaces. 
-     * (Extend this function if your stage demands complex quote/backslash handling).
-     */
     private static List<String> parseTokens(String input) {
         List<String> tokens = new ArrayList<>();
-        // Simple regex split for whitespace, matching typical token parameters
         String[] split = input.split("\\s+");
         for (String s : split) {
             if (!s.isEmpty()) {
