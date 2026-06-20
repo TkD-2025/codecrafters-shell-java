@@ -5,6 +5,8 @@ import java.util.Scanner;
 
 public class Main {
 
+    static File currentDir = new File(System.getProperty("user.dir"));
+
     static String findCommand(String cmd) {
         String pathEnv = System.getenv("PATH");
 
@@ -37,7 +39,21 @@ public class Main {
             }
 
             if (input.equals("pwd")) {
-                System.out.println(System.getProperty("user.dir"));
+                System.out.println(currentDir.getAbsolutePath());
+                continue;
+            }
+
+            if (input.startsWith("cd ")) {
+                String dir = input.substring(3);
+
+                File newDir = new File(dir);
+
+                if (newDir.exists() && newDir.isDirectory()) {
+                    currentDir = newDir.getCanonicalFile();
+                } else {
+                    System.out.println("cd: " + dir + ": No such file or directory");
+                }
+
                 continue;
             }
 
@@ -52,7 +68,8 @@ public class Main {
                 if (cmd.equals("echo")
                         || cmd.equals("exit")
                         || cmd.equals("type")
-                        || cmd.equals("pwd")) {
+                        || cmd.equals("pwd")
+                        || cmd.equals("cd")) {
                     System.out.println(cmd + " is a shell builtin");
                 } else {
                     String path = findCommand(cmd);
@@ -74,7 +91,7 @@ public class Main {
 
             if (path != null) {
                 ProcessBuilder pb = new ProcessBuilder(parts);
-                pb.directory(new File(new File(path).getParent()));
+                pb.directory(currentDir);
                 pb.redirectErrorStream(true);
 
                 Process p = pb.start();
